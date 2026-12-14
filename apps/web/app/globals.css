@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background: #f3f1eb;
+  color: #12241c;
+  min-height: 100%;
+}
+
+.panel {
+  @apply rounded-lg border border-black/10 bg-white shadow-sm;
+}
+
+.btn {
+  @apply inline-flex items-center justify-center rounded px-3 py-2 text-sm font-medium transition disabled:opacity-50;
+}
+
+.btn-primary {
+  @apply btn bg-moss text-white hover:bg-leaf;
+}
+
+.btn-ghost {
+  @apply btn border border-ink/15 bg-white hover:bg-cream;
+}
+
+.btn-warn {
+  @apply btn bg-clay text-white hover:opacity-90;
+}

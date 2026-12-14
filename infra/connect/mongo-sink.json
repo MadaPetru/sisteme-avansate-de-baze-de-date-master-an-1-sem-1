@@ -1,0 +1,33 @@
+{
+  "name": "zilnic-mongo-sink",
+  "config": {
+    "connector.class": "com.mongodb.kafka.connect.MongoSinkConnector",
+    "tasks.max": "1",
+    "connection.uri": "mongodb://zilnic_root:zilnic_root@mongodb:27017/?authSource=admin",
+    "database": "zilnic",
+    "topics": "zilnic.zilnic.customers,zilnic.zilnic.products,zilnic.zilnic.inventory,zilnic.zilnic.orders,zilnic.zilnic.order_items,zilnic.zilnic.payments",
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "false",
+    "value.converter.schemas.enable": "false",
+    "delete.on.null.values": "false",
+    "document.id.strategy": "com.mongodb.kafka.connect.sink.processor.id.strategy.PartialValueStrategy",
+    "document.id.strategy.overwrite.existing": "true",
+    "document.id.strategy.partial.value.projection.type": "AllowList",
+    "document.id.strategy.partial.value.projection.list": "id",
+    "writemodel.strategy": "com.mongodb.kafka.connect.sink.writemodel.strategy.ReplaceOneBusinessKeyStrategy",
+    "topic.override.zilnic.zilnic.inventory.collection": "inventory_live",
+    "topic.override.zilnic.zilnic.customers.collection": "customers",
+    "topic.override.zilnic.zilnic.products.collection": "products",
+    "topic.override.zilnic.zilnic.orders.collection": "orders",
+    "topic.override.zilnic.zilnic.order_items.collection": "order_items",
+    "topic.override.zilnic.zilnic.payments.collection": "payments",
+    "errors.tolerance": "all",
+    "errors.log.enable": "true",
+    "errors.deadletterqueue.topic.name": "zilnic.dlq",
+    "errors.deadletterqueue.topic.replication.factor": "1",
+    "errors.deadletterqueue.context.headers.enable": "true",
+    "mongo.errors.tolerance": "all",
+    "mongo.errors.deadletterqueue.topic.name": "zilnic.dlq"
+  }
+}
