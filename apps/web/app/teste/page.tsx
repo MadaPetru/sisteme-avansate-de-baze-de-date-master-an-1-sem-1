@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type Metrics = {
   lostMessagesEstimate: number;
@@ -26,29 +26,42 @@ export default function TestePage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [kafkaDownSec, setKafkaDownSec] = useState(30);
+  const [kafkaWaiting, setKafkaWaiting] = useState(false);
+  const resumeKafkaNow = useRef(false);
 
   const push = useCallback((msg: string) => {
     setLog((prev) => [`${new Date().toLocaleTimeString("ro-RO")}  ${msg}`, ...prev].slice(0, 60));
   }, []);
 
+  const refreshing = useRef(false);
+
   const refresh = useCallback(async () => {
-    const m = await api("/api/replication/metrics");
-    setMetrics(m);
-    return m as Metrics;
+    if (refreshing.current) return null;
+    refreshing.current = true;
+    try {
+      // endpoint ușor: doar MySQL/Mongo, fără timeout Kafka
+      const m = await api("/api/replication/counts");
+      setMetrics((prev) => ({ ...(prev ?? {}), ...m }));
+      return m as Metrics;
+    } finally {
+      refreshing.current = false;
+    }
   }, []);
 
   useEffect(() => {
     refresh().catch((e) => setError(e.message));
-    const t = setInterval(() => refresh().catch(() => null), 3000);
+    const t = setInterval(() => refresh().catch(() => null), 800);
     return () => clearInterval(t);
   }, [refresh]);
 
   async function waitAlign(maxSec: number) {
     const started = Date.now();
     for (let i = 0; i < maxSec; i++) {
-      await new Promise((r) => setTimeout(r, 1000));
+      await new Promise((r) => setTimeout(r, 800));
       const m = await refresh();
-      push(`… ${i + 1}s  MySQL ${m.mysqlCounts?.orders} → Mongo ${m.mongoCounts?.orders}  (diff ${m.lostMessagesEstimate})`);
+      if (!m) continue;
+      push(`… ${i + 1}  MySQL ${m.mysqlCounts?.orders} → Mongo ${m.mongoCounts?.orders}  (diff ${m.lostMessagesEstimate})`);
       if (m.lostMessagesEstimate === 0 && m.mysqlCounts?.orders === m.mongoCounts?.orders) {
         push(`OK aliniat în ${Date.now() - started} ms`);
         return true;
@@ -126,23 +139,23 @@ export default function TestePage() {
       </section>
 
       <section className="panel space-y-3 p-4">
-        <h3 className="font-semibold">2. Sink oprit (Kafka ține mesajele, Mongo nu)</h3>
+        <h3 className="font-semibold">2. Sync oprit (Kafka ține mesajele, Mongo nu)</h3>
         <p className="text-sm text-ink/65">
-          Oprește consumul Mongo → adaugă 50 → Mongo rămâne în urmă → pornește la loc → catch-up.
+          Oprește sync-ul spre Mongo → adaugă 50 → Mongo rămâne în urmă → pornește la loc → catch-up.
         </p>
         <button
           className="btn-primary"
           disabled={busy}
           onClick={() =>
-            run("Sink down → recovery", async () => {
+            run("Sync down → recovery", async () => {
               await api("/api/replication/connectors/zilnic-mongo-sink/pause", { method: "POST" });
-              push("Sink oprit");
+              push("Sync oprit");
               await api("/api/lab/burst", { method: "POST", body: JSON.stringify({ count: 50 }) });
-              push("Am adăugat 50 cu sink oprit — Diff ar trebui să crească");
+              push("Am adăugat 50 cu sync oprit — Diff ar trebui să crească");
               await refresh();
               await new Promise((r) => setTimeout(r, 1500));
               await api("/api/replication/connectors/zilnic-mongo-sink/resume", { method: "POST" });
-              push("Sink pornit — catch-up");
+              push("Sync pornit — catch-up");
               await waitAlign(90);
             })
           }
@@ -177,28 +190,93 @@ export default function TestePage() {
       <section className="panel space-y-3 p-4">
         <h3 className="font-semibold">4. Kafka down</h3>
         <p className="text-sm text-ink/65">
-          Oprește brokerul → scrii în MySQL → repornești Kafka + Connect → recovery din binlog.
+          Oprește brokerul → scrie în MySQL cât e down → așteaptă N secunde → repornește Kafka + Connect → recovery.
         </p>
-        <div className="flex flex-wrap gap-2">
-          <button
-            className="btn-warn"
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          Secunde cât rămâne Kafka down
+          <input
+            type="number"
+            min={5}
+            max={600}
+            className="w-24 rounded border px-2 py-1"
+            value={kafkaDownSec}
             disabled={busy}
-            onClick={() =>
-              run("Stop Kafka", async () => {
-                await api("/api/lab/infra", { method: "POST", body: JSON.stringify({ action: "stop", service: "kafka" }) });
-                push("Kafka oprit. Poți da +50 acum.");
-              })
-            }
-          >
-            Oprește Kafka
-          </button>
-          <button className="btn-ghost" disabled={busy} onClick={() => addOrders(50)}>
-            +50 cât e down
-          </button>
+            onChange={(e) => setKafkaDownSec(Math.max(5, Math.min(600, Number(e.target.value) || 5)))}
+          />
+        </label>
+        <div className="flex flex-wrap gap-2">
           <button
             className="btn-primary"
             disabled={busy}
             onClick={() =>
+              run(`Kafka down ${kafkaDownSec}s → recovery`, async () => {
+                resumeKafkaNow.current = false;
+                setKafkaWaiting(true);
+                try {
+                  await api("/api/lab/infra", { method: "POST", body: JSON.stringify({ action: "stop", service: "kafka" }) });
+                  push(`Kafka oprit. Rămâne down ${kafkaDownSec}s (sau apasă „Pornește Kafka acum”).`);
+                  await api("/api/lab/burst", { method: "POST", body: JSON.stringify({ count: 50 }) });
+                  push("Am scris 50 comenzi în MySQL cât Kafka e down");
+                  for (let left = kafkaDownSec; left > 0; left -= 1) {
+                    if (resumeKafkaNow.current) {
+                      push("Pornire anticipată — am întrerupt așteptarea");
+                      break;
+                    }
+                    if (left === kafkaDownSec || left % 5 === 0 || left <= 5) {
+                      push(`Kafka încă down… ${left}s rămase`);
+                    }
+                    await new Promise((r) => setTimeout(r, 1000));
+                  }
+                } finally {
+                  setKafkaWaiting(false);
+                  resumeKafkaNow.current = false;
+                }
+                await api("/api/lab/infra", { method: "POST", body: JSON.stringify({ action: "start", service: "kafka" }) });
+                push("Kafka start… aștept 8s");
+                await new Promise((r) => setTimeout(r, 8000));
+                await api("/api/lab/infra", {
+                  method: "POST",
+                  body: JSON.stringify({ action: "restart", service: "kafka-connect" }),
+                });
+                push("Connect restart… aștept 15s");
+                await new Promise((r) => setTimeout(r, 15000));
+                await waitAlign(120);
+              })
+            }
+          >
+            Rulează (down {kafkaDownSec}s)
+          </button>
+          <button
+            className="btn-primary"
+            disabled={!kafkaWaiting}
+            onClick={() => {
+              resumeKafkaNow.current = true;
+              push("Cerere: pornește Kafka acum");
+            }}
+          >
+            Pornește Kafka acum
+          </button>
+          <button
+            className="btn-warn"
+            disabled={busy}
+            onClick={() =>
+              run("Stop Kafka (manual)", async () => {
+                await api("/api/lab/infra", { method: "POST", body: JSON.stringify({ action: "stop", service: "kafka" }) });
+                push("Kafka oprit manual. Adaugă date, apoi Repornește.");
+              })
+            }
+          >
+            Doar oprește
+          </button>
+          <button
+            className="btn-ghost"
+            disabled={busy && !kafkaWaiting}
+            onClick={() => {
+              if (kafkaWaiting) {
+                resumeKafkaNow.current = true;
+                push("Cerere: pornește Kafka acum");
+                return;
+              }
               run("Start Kafka + Connect", async () => {
                 await api("/api/lab/infra", { method: "POST", body: JSON.stringify({ action: "start", service: "kafka" }) });
                 push("Kafka start… 8s");
@@ -210,8 +288,8 @@ export default function TestePage() {
                 push("Connect restart… 15s");
                 await new Promise((r) => setTimeout(r, 15000));
                 await waitAlign(120);
-              })
-            }
+              });
+            }}
           >
             Repornește tot
           </button>

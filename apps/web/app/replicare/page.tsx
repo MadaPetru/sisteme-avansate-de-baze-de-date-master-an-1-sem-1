@@ -66,7 +66,7 @@ export default function ReplicarePage() {
       <div className="grid gap-4 md:grid-cols-4">
         {[
           { label: "Pierderi estimate", value: metrics?.lostMessagesEstimate ?? "—" },
-          { label: "Lag sink (orders)", value: metrics?.sinkLagOrders ?? "n/a" },
+          { label: "Lag sync (orders)", value: metrics?.sinkLagOrders ?? "n/a" },
           { label: "DLQ high watermark", value: metrics?.dlqHighWatermark ?? "—" },
           { label: "Actualizat", value: metrics ? new Date(metrics.capturedAt).toLocaleTimeString("ro-RO") : "—" },
         ].map((card) => (
@@ -164,7 +164,7 @@ export default function ReplicarePage() {
       </section>
 
       <Explain title="Cum citim pierderile">
-        <p>Dacă oprești sink-ul din laborator, MySQL continuă să crească iar Mongo rămâne pe loc. `missingInMongo` crește — sunt mesaje nedeservite, nu neapărat distruse.</p>
+        <p>Dacă oprești sync-ul din teste, MySQL continuă să crească iar Mongo rămâne pe loc. `missingInMongo` crește — sunt mesaje nedeservite, nu neapărat distruse.</p>
         <p>După resume, lag-ul trebuie să scadă și contoarele să se alinieze. Dacă DLQ crește, evenimentele au fost refuzate (schemă, validare, cheie).</p>
       </Explain>
     </div>

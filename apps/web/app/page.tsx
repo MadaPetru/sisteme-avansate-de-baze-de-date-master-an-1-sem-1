@@ -14,7 +14,7 @@ export default function HomePage() {
       <div className="grid gap-3 sm:grid-cols-2">
         <Link href="/teste" className="panel block p-5 hover:border-moss/40">
           <h3 className="font-semibold">Teste Kafka</h3>
-          <p className="mt-1 text-sm text-ink/65">+10 / +100 / +1000 comenzi, sink down, Kafka down, recovery.</p>
+          <p className="mt-1 text-sm text-ink/65">+10 / +100 / +1000 comenzi, sync down, Kafka down, recovery.</p>
         </Link>
         <Link href="/replicare" className="panel block p-5 hover:border-moss/40">
           <h3 className="font-semibold">Metrici</h3>
